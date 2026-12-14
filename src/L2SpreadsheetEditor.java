@@ -320,10 +320,17 @@ public class L2SpreadsheetEditor extends JFrame {
             } else {
                 status.setText("Decoding with the bundled L2ClientDat engine…");
                 decoded = EngineSupport.decode(new QuietTask(), chronicle, f);
+                if (decoded == null || decoded.isEmpty()) {
+                    status.setText("DAT decoding failed; previous document retained.");
+                    JOptionPane.showMessageDialog(this,
+                        "Unable to decode " + f.getName() + " using the selected version (" + chronicle + ").\n"
+                        + "Please check the structure version, encryption key and file compatibility, then try again.",
+                        "Incompatible DAT Version", JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
                 decryptor = OpenDat.getLastDatCrypter(f);
                 encryptor = decryptor == null ? null : CryptVersionParser.getInstance().getEncryptKey(decryptor.getName());
                 descriptor = DescriptorParser.getInstance().findDescriptorForFile(chronicle, f.getName());
-                if (decoded == null || decoded.isEmpty()) throw new IllegalStateException("The engine could not decode this DAT with the selected structure/key. Check the structure version and file compatibility.");
                 mapped = EngineSupport.usesNames(descriptor);
             }
             currentFile = f; sourceDat = txt ? null : f; sourceDecryptor = decryptor;
