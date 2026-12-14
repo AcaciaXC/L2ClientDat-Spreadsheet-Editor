@@ -51,6 +51,7 @@ public class L2SpreadsheetEditor extends JFrame {
         numbers.setText(b.toString());
     }
     private void switchMode(boolean text) {
+        searchQuery = null;
         iniMode = text;
         editorScroll.setViewportView(text ? ini : table);
         editorScroll.setRowHeaderView(text ? numbers : null);
@@ -165,7 +166,21 @@ public class L2SpreadsheetEditor extends JFrame {
         JButton addRow = new JButton("Add Row"); addRow.addActionListener(e -> copyRow(true));
         JButton duplicate = new JButton("Duplicate Row"); duplicate.addActionListener(e -> copyRow(false));
         JButton delete = new JButton("Delete Row"); delete.addActionListener(e -> deleteRow());
-        JButton find = new JButton("Find"); find.addActionListener(e -> findNext());
+        JButton previous = new JButton("Find Previous"); previous.addActionListener(e -> findMatch(false));
+        JButton next = new JButton("Find Next"); next.addActionListener(e -> findMatch(true));
+        filter.addActionListener(e -> findMatch(true));
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
+            KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F, java.awt.event.InputEvent.CTRL_DOWN_MASK), "focusFind");
+        getRootPane().getActionMap().put("focusFind", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                filter.requestFocusInWindow();
+                filter.selectAll();
+            }
+        });
+        filter.getInputMap().put(KeyStroke.getKeyStroke("shift ENTER"), "findPrevious");
+        filter.getActionMap().put("findPrevious", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { findMatch(false); }
+        });
         String[] availableStructures = DescriptorParser.getInstance().getChronicleNames().toArray(String[]::new);
         JComboBox<String> chronicleBox = new JComboBox<>(availableStructures);
         chronicleBox.setSelectedItem(chronicle);
@@ -178,7 +193,8 @@ public class L2SpreadsheetEditor extends JFrame {
         toolbar.add(new JLabel("Structure:")); toolbar.add(chronicleBox);
         JPanel search = new JPanel(new BorderLayout(6, 0));
         search.setBorder(BorderFactory.createEmptyBorder(0, 8, 7, 8));
-        search.add(new JLabel("Find text:"), BorderLayout.WEST); search.add(filter, BorderLayout.CENTER); search.add(find, BorderLayout.EAST);
+        search.add(new JLabel("Find text:"), BorderLayout.WEST); search.add(filter, BorderLayout.CENTER); JPanel searchButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        searchButtons.add(previous); searchButtons.add(next); search.add(searchButtons, BorderLayout.EAST);
 
         table.setFillsViewportHeight(true);
         table.setRowHeight(25);
@@ -413,12 +429,63 @@ public class L2SpreadsheetEditor extends JFrame {
         status.setText("Row deleted. Save to apply changes.");
     }
 
-    private void findNext() {
-        String q = filter.getText(); if (q.isBlank()) return;
-        if (iniMode) { String t=ini.getText().toLowerCase(java.util.Locale.ROOT), needle=q.toLowerCase(java.util.Locale.ROOT); int at=t.indexOf(needle,ini.getSelectionEnd()); if(at<0) at=t.indexOf(needle); if(at>=0) { ini.requestFocusInWindow(); ini.select(at,at+q.length()); } else Toolkit.getDefaultToolkit().beep(); return; }
-        if (model.getRowCount() == 0) return;
-        int start = Math.max(0, table.getSelectedRow() + 1);
-        for (int i = 0; i < model.getRowCount(); i++) { int r = (start + i) % model.getRowCount(); if (model.lineText(r).toLowerCase().contains(q.toLowerCase())) { table.setRowSelectionInterval(r, r); table.scrollRectToVisible(table.getCellRect(r, Math.min(1, table.getColumnCount()-1), true)); return; } }
+    private String searchQuery, searchValue;
+    private int searchRow = -1, searchCol = -1, searchOffset;
+    private void findMatch(boolean forward) {
+        String q = filter.getText();
+        if (q.isBlank()) return;
+        if (iniMode) {
+            String text = ini.getText();
+            int last = text.length() - q.length();
+            int start = forward ? ini.getSelectionEnd() : ini.getSelectionStart() - 1;
+            int at = -1;
+            if (last >= 0) {
+                int count = last + 1;
+                int pos = forward ? (start > last ? 0 : start) : Math.min(start, last);
+                for (int i = 0; i < count; i++) {
+                    int candidate = Math.floorMod(pos + (forward ? i : -i), count);
+                    if (text.regionMatches(true, candidate, q, 0, q.length())) { at = candidate; break; }
+                }
+            }
+            if (at >= 0) {
+                ini.requestFocusInWindow(); ini.select(at, at + q.length());
+                status.setText("Match found at character " + (at + 1));
+                return;
+            }
+        } else {
+            if (table.isEditing() && !table.getCellEditor().stopCellEditing()) return;
+            int rows = table.getRowCount(), cols = table.getColumnCount() - 1;
+            if (rows > 0 && cols > 0) {
+                long total = (long) rows * cols;
+                int row = table.getSelectedRow(), col = table.getSelectedColumn();
+                boolean selected = row >= 0 && col > 0;
+                long origin = selected ? (long) row * cols + col - 1 : (forward ? 0 : total - 1);
+                boolean resume = selected && q.equals(searchQuery) && row == searchRow && col == searchCol
+                    && java.util.Objects.equals(searchValue, String.valueOf(table.getValueAt(row, col)));
+                for (long step = 0; step <= total; step++) {
+                    long index = Math.floorMod(origin + (forward ? step : -step), total);
+                    int r = (int)(index / cols), c = (int)(index % cols) + 1;
+                    if (!table.isCellEditable(r, c)) continue;
+                    String value = String.valueOf(table.getValueAt(r, c));
+                    int last = value.length() - q.length();
+                    int start = forward ? 0 : last;
+                    if (step == 0 && resume) start = forward ? searchOffset + q.length() : searchOffset - 1;
+                    for (int at = start; at >= 0 && at <= last; at += forward ? 1 : -1) {
+                        if (!value.regionMatches(true, at, q, 0, q.length())) continue;
+                        searchQuery = q; searchRow = r; searchCol = c; searchOffset = at; searchValue = value;
+                        table.changeSelection(r, c, false, false);
+                        table.scrollRectToVisible(table.getCellRect(r, c, true));
+                        if (table.editCellAt(r, c) && table.getEditorComponent() instanceof JTextField field) {
+                            field.requestFocusInWindow();
+                            field.select(at, at + q.length());
+                        }
+                        status.setText("Match at line " + (r + 1) + " | " + table.getColumnName(c) + " | character " + (at + 1));
+                        return;
+                    }
+                }
+            }
+        }
+        status.setText("No matching text found.");
         Toolkit.getDefaultToolkit().beep();
     }
     private void showError(String title, Exception ex) {
