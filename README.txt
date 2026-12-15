@@ -52,13 +52,6 @@ on JDK 21 (the bundled production JAR targets a newer Java version):
 No actual client DAT or matching dictionary was supplied, so test on copies
 of your real files first. The production JAR was not run on JDK 25 here.
 
-To rerun tests on JDK 25, from this directory after setting JAVA_HOME:
-  mkdir -p build
-  "$JAVA_HOME/bin/javac" -encoding UTF-8 -cp libs/L2ClientDat.jar -d build src/*.java tests/*.java
-  "$JAVA_HOME/bin/java" -cp libs/L2ClientDat.jar:build TestModel
-  "$JAVA_HOME/bin/java" -Djava.awt.headless=true -cp libs/L2ClientDat.jar:build TestEngine
-  "$JAVA_HOME/bin/java" -cp libs/L2ClientDat.jar:build TestChooser
-
 Always work on copies of game DAT files and their matching name dictionary.
 
 v5 row management:
